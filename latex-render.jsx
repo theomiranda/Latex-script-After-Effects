@@ -76,7 +76,7 @@
                 recentFile.close();
                 recents = JSON.parse(content);
             } catch (e) {
-                alert("Erro ao carregar pastas recentes: " + e.toString());
+                // Silently fail and reset
                 recents = [];
                 saveRecentFolders(recents);
             }
@@ -95,7 +95,7 @@
             recentFile.write(JSON.stringify(recentArray));
             recentFile.close();
         } catch (e) {
-            alert("Erro ao salvar pastas recentes: " + e.toString());
+            // Silently fail
         }
     }
 
@@ -103,32 +103,27 @@
         var panel = (thisObj instanceof Panel) ? thisObj : new Window('palette', 'LaTeX Renderer', undefined, { resizable: true });
         panel.orientation = 'column';
         panel.alignChildren = ['fill', 'top'];
+        panel.margins = 15;
 
         // --- Variáveis para pastas ---
-        // Array de pastas salvas (favoritas) persistidas
         var favoriteFolders = loadFavoriteFolders();
-        // Array para armazenar as 3 últimas pastas usadas (recentes) – agora persistente
         var recentFolders = loadRecentFolders();
 
-        // Grupo de configurações
-        var settingsGroup = panel.add("panel", undefined, "Configurations");
-        settingsGroup.orientation = "column";
-        settingsGroup.alignChildren = ["fill", "top"];
-        settingsGroup.margins = 15;
+        // --- PAINEL DE CONFIGURAÇÕES DE SAÍDA ---
+        var outputSettingsPanel = panel.add("panel", undefined, "Output Settings");
+        outputSettingsPanel.orientation = "column";
+        outputSettingsPanel.alignChildren = ["fill", "top"];
+        outputSettingsPanel.margins = 15;
 
-        // Obter diretório do usuário (fallback para Documents)
-        var userDataFolder = Folder.userData;
-        if (!userDataFolder || !userDataFolder.exists) {
-            userDataFolder = Folder.myDocuments;
-        }
         var userHome = Folder('~').fsName;
 
         // Grupo de seleção de pasta
-        var folderGroup = settingsGroup.add("group");
+        var folderGroup = outputSettingsPanel.add("group");
         folderGroup.orientation = "row";
-
+        folderGroup.alignChildren = ["fill", "center"];
+        folderGroup.add("statictext", undefined, "Path:");
         var folderPath = folderGroup.add("edittext", undefined, "");
-        folderPath.size = [300, 25];
+        folderPath.alignment = ["fill", "center"];
 
         var browseButton = folderGroup.add("button", undefined, "Browse");
         browseButton.onClick = function () {
@@ -144,44 +139,38 @@
             }
         };
 
-        // Dropdown para selecionar pastas (combinando recentes + salvas)
-        var foldersDropdownGroup = settingsGroup.add("group");
+        // Grupo de pastas salvas e recentes
+        var foldersDropdownGroup = outputSettingsPanel.add("group");
         foldersDropdownGroup.orientation = "row";
-        foldersDropdownGroup.add("statictext", undefined, "Folder:");
+        foldersDropdownGroup.alignChildren = ["fill", "center"];
+        foldersDropdownGroup.add("statictext", undefined, "Saved:");
         var foldersDropdown = foldersDropdownGroup.add("dropdownlist", undefined, []);
-        foldersDropdown.size = [250, 25];
+        foldersDropdown.alignment = ["fill", "center"];
 
-        // Botões para salvar ou deletar pasta dos favoritos
         var saveFavoriteButton = foldersDropdownGroup.add("button", undefined, "Save");
+        var deleteFavoriteButton = foldersDropdownGroup.add("button", undefined, "Delete");
+
         saveFavoriteButton.onClick = function () {
-            var pathToAdd = folderPath.text;
-            if (pathToAdd !== "") {
-                addFavoriteFolder(pathToAdd);
+            if (folderPath.text !== "") {
+                addFavoriteFolder(folderPath.text);
                 updateFoldersDropdown();
-                alert("Folder added to favorites.");
+                showStatus("Folder added to favorites.", "success");
             } else {
-                alert("Please select a folder first.");
+                showStatus("Please select a folder first.", "error");
             }
         };
 
-        var deleteFavoriteButton = foldersDropdownGroup.add("button", undefined, "Delete");
         deleteFavoriteButton.onClick = function () {
             var sel = foldersDropdown.selection;
             if (sel && sel.data && sel.data.type === "favorite") {
-                var confirmDelete = confirm("Delete selected favorite folder?");
-                if (confirmDelete) {
-                    for (var i = 0; i < favoriteFolders.length; i++) {
-                        if (favoriteFolders[i].path === sel.data.path) {
-                            favoriteFolders.splice(i, 1);
-                            break;
-                        }
-                    }
+                if (confirm("Delete selected favorite folder?")) {
+                    favoriteFolders.splice(sel.index - recentFolders.length - 1, 1);
                     saveFavoriteFolders();
                     updateFoldersDropdown();
-                    alert("Favorite folder deleted.");
+                    showStatus("Favorite folder deleted.", "success");
                 }
             } else {
-                alert("Select a favorite folder to delete.");
+                showStatus("Select a favorite folder to delete.", "error");
             }
         };
 
@@ -233,40 +222,108 @@
         };
 
         // Outras configurações
-        var formulaGroup = settingsGroup.add("group");
+        var formulaGroup = outputSettingsPanel.add("group");
         formulaGroup.orientation = "row";
         formulaGroup.add("statictext", undefined, "Formula name:");
         var formulaName = formulaGroup.add("edittext", undefined, "formula");
-        formulaName.size = [200, 25];
+        formulaName.alignment = ["fill", "center"];
 
-        var sizeGroup = settingsGroup.add("group");
+        var sizeGroup = outputSettingsPanel.add("group");
+        sizeGroup.orientation = "row";
         sizeGroup.add("statictext", undefined, "Resolution:");
         var sizeDropdown = sizeGroup.add("dropdownlist", undefined, ["1x", "2x", "3x"]);
         sizeDropdown.selection = 1; // 2x default
 
-        var importModeGroup = settingsGroup.add("group");
-        importModeGroup.orientation = "row";
-        var separateElementsCheckbox = importModeGroup.add("checkbox", undefined, "Import separate elements");
+        var separateElementsCheckbox = outputSettingsPanel.add("checkbox", undefined, "Import separate elements");
 
-        var inputGroup = panel.add("panel", undefined, "LaTeX Code");
-        inputGroup.orientation = "column";
-        inputGroup.alignChildren = ["fill", "top"];
-        inputGroup.margins = 15;
+        // --- PAINEL DE ENTRADA LATEX ---
+        var latexInputPanel = panel.add("panel", undefined, "LaTeX Code");
+        latexInputPanel.orientation = "column";
+        latexInputPanel.alignChildren = ["fill", "top"];
+        latexInputPanel.margins = 15;
 
-        var latexInput = inputGroup.add("edittext", undefined, "", { multiline: true, scrollable: true });
-        latexInput.size = [400, 150];
+        var latexInput = latexInputPanel.add("edittext", undefined, "", { multiline: true, scrollable: true });
+        latexInput.minimumSize = [100, 100];
+        latexInput.alignment = ["fill", "fill"];
 
-        var statusText = panel.add("statictext", undefined, "Status: Ready");
+        // --- GRUPO DE AÇÕES ---
+        var actionsGroup = panel.add("group");
+        actionsGroup.orientation = "row";
+        actionsGroup.alignChildren = ["fill", "center"];
+
+        var generateButton = actionsGroup.add("button", undefined, "Generate");
+        var batchButton = actionsGroup.add("button", undefined, "Batch Process");
+        var clearButton = actionsGroup.add("button", undefined, "Clear");
+
+        clearButton.onClick = function () {
+            latexInput.text = "";
+        };
+
+        batchButton.onClick = function () {
+            processBatchFile();
+        };
+
+        var statusText = panel.add("statictext", undefined, "Status: Ready", { truncate: "end" });
         statusText.alignment = ["fill", "top"];
 
-        var generateButton = panel.add("button", undefined, "Generate Image");
+        // --- RODAPÉ ---
+        var footerGroup = panel.add("group");
+        footerGroup.orientation = "row";
+        footerGroup.alignment = ["center", "bottom"];
+        footerGroup.spacing = 20;
+
+        var githubLink = footerGroup.add("statictext", undefined, "GitHub Repo");
+        githubLink.graphics.foregroundColor = githubLink.graphics.newPen(panel.graphics.PenType.SOLID_COLOR, [0.5, 0.5, 1, 1], 1);
+        githubLink.onClick = function () {
+            openUrl("https://github.com/a-barbieri/LaTeX-Renderer-for-Adobe-After-Effects");
+        };
+
+        var apiLink = footerGroup.add("statictext", undefined, "CodeCogs API");
+        apiLink.graphics.foregroundColor = apiLink.graphics.newPen(panel.graphics.PenType.SOLID_COLOR, [0.5, 0.5, 1, 1], 1);
+        apiLink.onClick = function () {
+            openUrl("https://latex.codecogs.com");
+        };
+
+        // Função para abrir URL
+        function openUrl(url) {
+            var cmd = "";
+            if ($.os.indexOf("Windows") !== -1) {
+                cmd = "cmd.exe /c start " + url;
+            } else {
+                cmd = "open " + url;
+            }
+            system.callSystem(cmd);
+        }
+
+        // --- RESPONSIVIDADE ---
+        panel.onResizing = panel.onResize = function () {
+            this.layout.resize();
+        };
+
+        // Função para mostrar status com cores
+        function showStatus(message, type) {
+            statusText.text = message;
+            if (type === "error") {
+                statusText.graphics.foregroundColor = statusText.graphics.newPen(panel.graphics.PenType.SOLID_COLOR, [1, 0, 0, 1], 1);
+            } else if (type === "success") {
+                statusText.graphics.foregroundColor = statusText.graphics.newPen(panel.graphics.PenType.SOLID_COLOR, [0, 1, 0, 1], 1);
+            } else {
+                statusText.graphics.foregroundColor = statusText.graphics.newPen(panel.graphics.PenType.SOLID_COLOR, [1, 1, 1, 1], 1);
+            }
+            if (panel instanceof Window) {
+                panel.update();
+            } else {
+                panel.layout.layout(true);
+            }
+        }
+
         generateButton.onClick = function () {
             if (!folderPath.text || !formulaName.text) {
-                alert("Select a destination folder and enter a formula name.");
+                showStatus("Error: Select a destination folder and enter a formula name.", "error");
                 return;
             }
             try {
-                statusText.text = "Status: Generating image...";
+                showStatus("Status: Generating image...", "info");
                 if (panel instanceof Window) {
                     panel.update();
                 } else {
@@ -282,25 +339,19 @@
                 };
                 var latexCode = latexInput.text || "";
                 if (options.separateElements) {
-                    renderAndImportSeparateElements(latexCode, options, statusText, panel);
+                    renderAndImportSeparateElements(latexCode, options, showStatus, panel);
                 } else {
-                    var imageFile = renderLatexToImage(latexCode, options, statusText);
+                    var imageFile = renderLatexToImage(latexCode, options, showStatus);
                     if (imageFile && imageFile.exists && imageFile.length > 0) {
-                        statusText.text = "Status: Importing image...";
-                        if (panel instanceof Window) {
-                            panel.update();
-                        } else {
-                            panel.layout.layout(true);
-                        }
-                        importImageToComp(imageFile, options.formulaName, statusText);
-                        statusText.text = "Status: Completed!";
+                        showStatus("Status: Importing image...", "info");
+                        importImageToComp(imageFile, options.formulaName, showStatus);
                     } else {
                         throw new Error("Error generating the image. Check the LaTeX code.");
                     }
                 }
+                showStatus("Status: Completed!", "success");
             } catch (e) {
-                statusText.text = "Error: " + e.toString();
-                alert("Error: " + e.toString());
+                showStatus("Error: " + e.toString(), "error");
             }
         };
 
@@ -325,9 +376,7 @@
                     configFile.close();
                     folders = JSON.parse(content);
                 } catch (e) {
-                    alert("Error loading favorites: " + e.toString() + "\nConfiguration will be reset.");
-                    var backupFile = new File(configFile.fullName + "_backup");
-                    configFile.rename(backupFile.name);
+                    // Silently fail and reset
                     folders = [];
                     saveFavoriteFolders();
                 }
@@ -348,7 +397,7 @@
                 configFile.write(JSON.stringify(favoriteFolders));
                 configFile.close();
             } catch (e) {
-                alert("Error saving favorites: " + e.toString());
+                // Silently fail
             }
         }
 
@@ -356,7 +405,7 @@
             path = String(path);
             for (var i = 0; i < favoriteFolders.length; i++) {
                 if (favoriteFolders[i].path === path) {
-                    alert("Folder already in favorites.");
+                    showStatus("Folder already in favorites.", "error");
                     return;
                 }
             }
@@ -365,7 +414,7 @@
                 favoriteFolders.push({ name: folderName, path: path });
                 saveFavoriteFolders();
             } else {
-                alert("Invalid name. Folder not added.");
+                showStatus("Invalid name. Folder not added.", "error");
             }
         }
 
@@ -399,20 +448,42 @@
             }
             code = escapeSpecialChars(code);
             var symbolReplacements = {
+                // Moedas
+                '€': '\\euro', '£': '\\pounds', '¥': '\\yen',
+                // Matemática Básica e Símbolos
                 '≅': '\\approx', '≠': '\\neq', '≤': '\\leq', '≥': '\\geq',
                 '×': '\\times', '÷': '\\div', '→': '\\rightarrow',
                 '←': '\\leftarrow', '↔': '\\leftrightarrow', '∞': '\\infty',
                 '±': '\\pm', '∓': '\\mp', '∈': '\\in', '∉': '\\notin',
-                '⊂': '\\subset', '⊆': '\\subseteq', '∪': '\\cup',
-                '∩': '\\cap', '∅': '\\emptyset'
+                '⊂': '\\subset', '⊆': '\\subseteq', '∪': '\\cup', '∩': '\\cap',
+                '∅': '\\emptyset', '°': '^{\\circ}', '√': '\\sqrt',
+                // Letras Gregas
+                'α': '\\alpha', 'β': '\\beta', 'γ': '\\gamma', 'δ': '\\delta',
+                'ε': '\\epsilon', 'ζ': '\\zeta', 'η': '\\eta', 'θ': '\\theta',
+                'ι': '\\iota', 'κ': '\\kappa', 'λ': '\\lambda', 'μ': '\\mu',
+                'ν': '\\nu', 'ξ': '\\xi', 'ο': '\\omicron', 'π': '\\pi',
+                'ρ': '\\rho', 'σ': '\\sigma', 'τ': '\\tau', 'υ': '\\upsilon',
+                'φ': '\\phi', 'χ': '\\chi', 'ψ': '\\psi', 'ω': '\\omega',
+                'Γ': '\\Gamma', 'Δ': '\\Delta', 'Θ': '\\Theta', 'Λ': '\\Lambda',
+                'Ξ': '\\Xi', 'Π': '\\Pi', 'Σ': '\\Sigma', 'Υ': '\\Upsilon',
+                'Φ': '\\Phi', 'Ψ': '\\Psi', 'Ω': '\\Omega',
+                // Outros símbolos úteis
+                '∫': '\\int', '∑': '\\sum', '∏': '\\prod', '∂': '\\partial'
             };
             for (var symbol in symbolReplacements) {
                 code = code.replace(new RegExp(symbol, 'g'), symbolReplacements[symbol]);
             }
+
+            // Verifica se o código já está em um ambiente matemático
+            var mathEnvRegex = /^\s*(\$|\\\(|\\\[|\\begin\{)/;
+            if (!mathEnvRegex.test(code)) {
+                code = "$ " + code + " $";
+            }
+
             return code;
         }
 
-        function renderLatexToImage(latexCode, options, statusText) {
+        function renderLatexToImage(latexCode, options, showStatus) {
             latexCode = cleanLatexCode(latexCode);
             var baseUrl = "https://latex.codecogs.com/png.download?";
             var params = [];
@@ -446,12 +517,12 @@
                     throw new Error("Failed to download or create the PNG file.");
                 }
             } catch (e) {
-                statusText.text = "Error downloading image: " + e.toString();
+                showStatus("Error downloading image: " + e.toString(), "error");
                 return null;
             }
         }
 
-        function importImageToComp(imageFile, formulaName, statusText) {
+        function importImageToComp(imageFile, formulaName, showStatus) {
             var comp = app.project.activeItem;
             if (!(comp instanceof CompItem)) {
                 throw new Error("No active composition. Open or create one first.");
@@ -467,9 +538,6 @@
                 var nullLayer = findNullLayer(comp);
                 if (nullLayer) {
                     layer.parent = nullLayer;
-                    statusText.text = "Status: Parenting successful!";
-                } else {
-                    statusText.text = "Status: No null layer found. Layer added without parenting.";
                 }
                 return layer;
             } catch (e) {
@@ -487,7 +555,7 @@
             return null;
         }
 
-        function renderAndImportSeparateElements(latexCode, options, statusText, panel) {
+        function renderAndImportSeparateElements(latexCode, options, showStatus, panel) {
             var elements = splitLatexElements(latexCode);
             var outputFolder = new Folder(options.outputFolder);
             if (!outputFolder.exists) {
@@ -496,21 +564,15 @@
             for (var i = 0; i < elements.length; i++) {
                 var elementCode = elements[i];
                 var elementName = options.formulaName + "_element_" + (i + 1);
-                statusText.text = "Status: Rendering element " + (i + 1) + " of " + elements.length;
-                if (panel instanceof Window) {
-                    panel.update();
-                } else {
-                    panel.layout.layout(true);
-                }
+                showStatus("Status: Rendering element " + (i + 1) + " of " + elements.length, "info");
                 var elementOptions = { dpi: options.dpi, outputFolder: options.outputFolder, formulaName: elementName };
-                var imageFile = renderLatexToImage(cleanLatexCodeForSplit(elementCode), elementOptions, statusText);
+                var imageFile = renderLatexToImage(cleanLatexCodeForSplit(elementCode), elementOptions, showStatus);
                 if (imageFile && imageFile.exists && imageFile.length > 0) {
-                    importImageToComp(imageFile, elementName, statusText);
+                    importImageToComp(imageFile, elementName, showStatus);
                 } else {
                     throw new Error("Error generating image for element: " + elementCode);
                 }
             }
-            statusText.text = "Status: All elements imported!";
         }
 
         function cleanLatexCodeForSplit(code) {
@@ -532,6 +594,66 @@
                 }
             }
             return cleanedElements;
+        }
+
+        function processBatchFile() {
+            if (!folderPath.text) {
+                showStatus("Error: Select a destination folder first.", "error");
+                return;
+            }
+
+            var txtFile = File.openDialog("Select a .txt file with LaTeX equations", "*.txt");
+            if (!txtFile || !txtFile.exists) {
+                showStatus("Status: Batch process cancelled.", "info");
+                return;
+            }
+
+            txtFile.open('r');
+            var lines = [];
+            while (!txtFile.eof) {
+                var line = txtFile.readln();
+                if (myTrim(line) !== "") {
+                    lines.push(line);
+                }
+            }
+            txtFile.close();
+
+            if (lines.length === 0) {
+                showStatus("Error: The selected file is empty or contains no valid lines.", "error");
+                return;
+            }
+
+            try {
+                app.beginUndoGroup("Batch LaTeX Import");
+                var dpiOptions = { 0: "300", 1: "600", 2: "1200" };
+                var selectedDPI = dpiOptions[sizeDropdown.selection.index];
+
+                for (var i = 0; i < lines.length; i++) {
+                    var latexCode = lines[i];
+                    var formulaBaseName = formulaName.text || "formula";
+                    var elementName = formulaBaseName + "_" + (i + 1);
+
+                    showStatus("Status: Processing line " + (i + 1) + " of " + lines.length + "...", "info");
+
+                    var options = {
+                        dpi: selectedDPI,
+                        outputFolder: folderPath.text,
+                        formulaName: elementName
+                    };
+
+                    var imageFile = renderLatexToImage(latexCode, options, showStatus);
+                    if (imageFile && imageFile.exists && imageFile.length > 0) {
+                        importImageToComp(imageFile, elementName, showStatus);
+                    } else {
+                        throw new Error("Failed to generate image for: " + latexCode);
+                    }
+                }
+                showStatus("Status: Batch processing completed!", "success");
+            } catch (e) {
+                showStatus("Error during batch processing: " + e.toString(), "error");
+            } finally {
+                app.endUndoGroup();
+            }
         }
     }
 
