@@ -246,6 +246,22 @@
         latexInput.minimumSize = [100, 100];
         latexInput.alignment = ["fill", "fill"];
 
+        var previewTimer;
+        latexInput.onChanging = function() {
+            if (previewTimer) {
+                previewTimer.close();
+            }
+            previewTimer = app.setTimeout(function() {
+                updatePreview();
+            }, 500); // 500ms delay
+        };
+
+        var previewImage = latexInputPanel.add('image', undefined, undefined);
+        previewImage.preferredSize = [400, 100];
+        previewImage.alignment = ["fill", "top"];
+
+        latexInputPanel.add('separator');
+
         // --- GRUPO DE AÇÕES ---
         var actionsGroup = panel.add("group");
         actionsGroup.orientation = "row";
@@ -594,6 +610,44 @@
                 }
             }
             return cleanedElements;
+        }
+
+        function updatePreview() {
+            var latexCode = latexInput.text;
+            if (myTrim(latexCode) === "") {
+                previewImage.image = undefined;
+                return;
+            }
+
+            var tempFolder = new Folder(Folder.temp.fullName + "/LatexRendererPreview");
+            if (!tempFolder.exists) {
+                tempFolder.create();
+            }
+
+            try {
+                var previewOptions = {
+                    dpi: "100", // DPI baixo para preview rápido
+                    outputFolder: tempFolder.fullName,
+                    formulaName: "preview"
+                };
+
+                // Reutiliza a função de renderização, mas com opções de preview
+                var previewFile = renderLatexToImage(latexCode, previewOptions, function(msg, type){
+                    if(type === 'error') {
+                        // Se a renderização falhar (ex: erro de sintaxe), limpa a imagem.
+                        // Futuramente, um ícone de "erro" poderia ser carregado aqui.
+                        previewImage.image = undefined;
+                    }
+                });
+
+                if (previewFile && previewFile.exists) {
+                    previewImage.image = new File(previewFile.fsName);
+                } else {
+                    previewImage.image = undefined;
+                }
+            } catch (e) {
+                previewImage.image = undefined; // Limpa em caso de erro
+            }
         }
 
         function processBatchFile() {
