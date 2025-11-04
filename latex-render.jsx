@@ -260,7 +260,11 @@
         previewImage.preferredSize = [400, 100];
         previewImage.alignment = ["fill", "top"];
 
-        latexInputPanel.add('separator');
+        // Separador customizado para garantir compatibilidade
+        var separatorLine = latexInputPanel.add('panel');
+        separatorLine.alignment = 'fill';
+        separatorLine.preferredSize.height = 2;
+        separatorLine.graphics.backgroundColor = separatorLine.graphics.newBrush(separatorLine.graphics.BrushType.SOLID_COLOR, [0.3, 0.3, 0.3, 1]);
 
         // --- GRUPO DE AÇÕES ---
         var actionsGroup = panel.add("group");
